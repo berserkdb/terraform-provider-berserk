@@ -1,0 +1,49 @@
+---
+page_title: "berserk_database Resource - berserk"
+subcategory: ""
+description: |-
+  A database: a namespace for tables, views and functions.
+---
+
+# berserk_database (Resource)
+
+A database: a namespace for tables, views and functions.
+
+Destroying a database deletes it with a restore window, as `bzrk database delete` does without `--immediate`. A database that still has tables, views, lookup tables or functions is refused, and so is one whose tables an ingest pipeline routes to. Until the restore window ends, the name stays taken: creating a database of the same name fails.
+
+## Example Usage
+
+```terraform
+resource "berserk_database" "app" {
+  name        = "app"
+  description = "Telemetry from the app's services."
+}
+```
+
+## Schema
+
+### Required
+
+- `name` (String) The database's name: letters, digits and `_`, unique in the cluster ignoring case. Changing the case of A to Z keeps the database. A database cannot be renamed, so any other change replaces it, and a change in the case of other letters is refused.
+
+### Optional
+
+- `description` (String) Free text shown with the database, at most 2000 characters.
+
+### Read-Only
+
+- `id` (String) The database's id.
+- `managed_by` (String) The manager Berserk records for the database: the provider's `managed_by`. When Berserk records another manager or none, as after an import or `bzrk database release`, the plan records it again.
+
+## Import
+
+Import a database by its name or id:
+
+```terraform
+import {
+  to = berserk_database.app
+  id = "app"
+}
+```
+
+The first `apply` after the import records the provider's `managed_by` as the database's manager.
