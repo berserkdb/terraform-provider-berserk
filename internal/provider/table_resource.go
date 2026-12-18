@@ -49,8 +49,8 @@ func (r *tableResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A table in a database.\n\n" +
 			"Destroying a table deletes it with a restore window, as `bzrk table delete` does without `--immediate`. " +
-			"A table that a view or an ingest pipeline uses is refused. Until the restore window ends, the name stays taken " +
-			"in its database: creating a table of the same name there fails.",
+			"A table that a view or an ingest pipeline uses is refused. The name stays taken in its database until Berserk purges the table, at least 7 days later: " +
+			"a plan that creates a table of the same name there fails, including one that replaces the table under its own name, such as with `-replace`.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				MarkdownDescription: "The table's id.",
@@ -63,7 +63,7 @@ func (r *tableResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
 			"name": schema.StringAttribute{
-				MarkdownDescription: "The table's name: letters, digits and `_`, unique in its database ignoring case. Changing the case of A to Z keeps the table. A table cannot be renamed, so any other change replaces it, and a change in the case of other letters is refused.",
+				MarkdownDescription: "The table's name: letters, digits and `_`, unique in its database ignoring case. Changing the case of A to Z keeps the table. A table cannot be renamed, so any other change replaces it, and a change in the case of other letters is refused. A new name must be known when planning.",
 				Required:            true,
 				Validators:          nameValidators(),
 				PlanModifiers:       []planmodifier.String{replaceUnlessCaseOnly("table")},
@@ -89,6 +89,18 @@ func (r *tableResource) Configure(_ context.Context, req resource.ConfigureReque
 
 func (r *tableResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	planManager(ctx, r.client, "table", req, resp)
+	name, ok := plannedCreateName(ctx, r.client, req, &resp.Diagnostics)
+	if !ok {
+		return
+	}
+	var databaseID types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("database_id"), &databaseID)...)
+	if databaseID.IsNull() || databaseID.IsUnknown() {
+		return
+	}
+	refuseTakenName(&resp.Diagnostics, "table", name, func() ([]*metapb.Table, error) {
+		return r.client.listTables(ctx, databaseID.ValueString(), true)
+	})
 }
 
 func (r *tableResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

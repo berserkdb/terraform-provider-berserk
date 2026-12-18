@@ -45,8 +45,8 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 		MarkdownDescription: "A database: a namespace for tables, views and functions.\n\n" +
 			"Destroying a database deletes it with a restore window, as `bzrk database delete` does without `--immediate`. " +
 			"A database that still has tables, views, lookup tables or functions is refused, and so is one whose tables an ingest pipeline routes to. " +
-			"Until the restore window ends, the name stays taken: " +
-			"creating a database of the same name fails.",
+			"The name stays taken until Berserk purges the database, at least 7 days later: " +
+			"a plan that creates a database of the same name fails, including one that replaces the database under its own name, such as with `-replace`.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				MarkdownDescription: "The database's id.",
@@ -54,7 +54,7 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"name": schema.StringAttribute{
-				MarkdownDescription: "The database's name: letters, digits and `_`, unique in the cluster ignoring case. Changing the case of A to Z keeps the database. A database cannot be renamed, so any other change replaces it, and a change in the case of other letters is refused.",
+				MarkdownDescription: "The database's name: letters, digits and `_`, unique in the cluster ignoring case. Changing the case of A to Z keeps the database. A database cannot be renamed, so any other change replaces it, and a change in the case of other letters is refused. A new name must be known when planning.",
 				Required:            true,
 				Validators:          nameValidators(),
 				PlanModifiers:       []planmodifier.String{replaceUnlessCaseOnly("database")},
@@ -75,6 +75,11 @@ func (r *databaseResource) Configure(_ context.Context, req resource.ConfigureRe
 
 func (r *databaseResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	planManager(ctx, r.client, "database", req, resp)
+	if name, ok := plannedCreateName(ctx, r.client, req, &resp.Diagnostics); ok {
+		refuseTakenName(&resp.Diagnostics, "database", name, func() ([]*metapb.Database, error) {
+			return r.client.listDatabases(ctx, true)
+		})
+	}
 }
 
 func (r *databaseResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

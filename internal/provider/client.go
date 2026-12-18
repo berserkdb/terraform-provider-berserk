@@ -133,8 +133,7 @@ func describeRPCError(err error) string {
 	return s.Message()
 }
 
-// nameTakenHint explains a create refused as AlreadyExists. A deleted object
-// keeps its name until it is purged, so the holder may not be visible.
+// nameTakenHint explains a create refused as AlreadyExists.
 func nameTakenHint[T deletable](err error, kind, name string, listWithDeleted func() ([]T, error)) string {
 	if status.Code(err) != codes.AlreadyExists {
 		return ""
@@ -143,17 +142,45 @@ func nameTakenHint[T deletable](err error, kind, name string, listWithDeleted fu
 	if listErr != nil {
 		return ""
 	}
+	if holder := nameHolder(items, kind, name); holder != "" {
+		return "\n\n" + holder
+	}
+	return ""
+}
+
+// nameHolder says which object holds name, or returns "" when none does. A
+// deleted object keeps its name until it is purged, so the holder may not be
+// visible.
+func nameHolder[T deletable](items []T, kind, name string) string {
 	holder, ok := findByName(items, name)
+	sameTo := ""
 	if !ok {
-		return ""
+		if holder, ok = findCaseVariant(items, name); !ok {
+			return ""
+		}
+		sameTo = fmt.Sprintf(" Berserk may take %q for the same name, since it compares the case of letters outside A to Z by the locale of its database.", name)
 	}
 	tombstone := holder.GetTombstone()
 	if tombstone == nil {
-		return fmt.Sprintf("\n\nA %s named %q already exists. Import it to manage it here, or choose another name.", kind, holder.GetName())
+		return fmt.Sprintf("The %[1]s %[2]q exists.%[3]s A deleted %[1]s keeps its name until Berserk purges it after its restore window, "+
+			"so the name stays taken when the plan replaces that %[1]s too, as `-replace` or a tainted resource does. "+
+			"Give the new %[1]s another name, or import the existing one to manage it here.", kind, holder.GetName(), sameTo)
 	}
 	until := time.Unix(0, tombstone.GetDeleteAtUnixNs()).UTC().Format(time.RFC3339)
-	return fmt.Sprintf("\n\nA deleted %s named %q holds the name until it is purged at %s. Restore it with `bzrk %s restore` and import it, choose another name, or wait.",
-		kind, holder.GetName(), until, strings.ReplaceAll(kind, " ", "-"))
+	return fmt.Sprintf("A deleted %s named %q holds the name until it is purged, no earlier than %s.%s Restore it with `bzrk %s restore` and import it, choose another name, or wait.",
+		kind, holder.GetName(), until, sameTo, strings.ReplaceAll(kind, " ", "-"))
+}
+
+// findCaseVariant finds an object whose name differs from name only in the
+// case of letters outside A to Z.
+func findCaseVariant[T named](items []T, name string) (T, bool) {
+	for _, item := range items {
+		if compareNames(item.GetName(), name) == unclearName {
+			return item, true
+		}
+	}
+	var zero T
+	return zero, false
 }
 
 type named interface {

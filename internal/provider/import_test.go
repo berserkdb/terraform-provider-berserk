@@ -104,8 +104,12 @@ func (f fakePipelines) ListIngestPipelines(context.Context, *metapb.ListIngestPi
 type fakeTokens struct {
 	metapb.IngestTokenServiceClient
 	items []*metapb.IngestTokenInfo
+	err   error
 }
 
 func (f fakeTokens) ListIngestTokens(context.Context, *metapb.ListIngestTokensRequest, ...grpc.CallOption) (*metapb.ListIngestTokensResponse, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
 	return &metapb.ListIngestTokensResponse{Tokens: f.items}, nil
 }

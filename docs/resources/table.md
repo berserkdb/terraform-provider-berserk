@@ -9,7 +9,7 @@ description: |-
 
 A table in a database.
 
-Destroying a table deletes it with a restore window, as `bzrk table delete` does without `--immediate`. A table that a view or an ingest pipeline uses is refused. Until the restore window ends, the name stays taken in its database: creating a table of the same name there fails.
+Destroying a table deletes it with a restore window, as `bzrk table delete` does without `--immediate`. A table that a view or an ingest pipeline uses is refused. The name stays taken in its database until Berserk purges the table, at least 7 days later: a plan that creates a table of the same name there fails, including one that replaces the table under its own name, such as with `-replace`.
 
 ## Example Usage
 
@@ -26,7 +26,7 @@ resource "berserk_table" "logs" {
 ### Required
 
 - `database_id` (String) The id of the table's database. Changing it replaces the table.
-- `name` (String) The table's name: letters, digits and `_`, unique in its database ignoring case. Changing the case of A to Z keeps the table. A table cannot be renamed, so any other change replaces it, and a change in the case of other letters is refused.
+- `name` (String) The table's name: letters, digits and `_`, unique in its database ignoring case. Changing the case of A to Z keeps the table. A table cannot be renamed, so any other change replaces it, and a change in the case of other letters is refused. A new name must be known when planning.
 
 ### Optional
 

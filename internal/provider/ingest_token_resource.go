@@ -46,8 +46,10 @@ func (r *ingestTokenResource) Metadata(_ context.Context, req resource.MetadataR
 func (r *ingestTokenResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "An ingest token: senders present it with the data they send. Its ingest pipeline decides which table each event goes to.\n\n" +
-			"Berserk returns the token only when it is created. It is kept in the state, so protect the state like the token itself. " +
-			"Destroying a token deletes it with a restore window; until the window ends, the name stays taken.",
+			"Berserk returns the token only when it is created. It is kept in the state, so protect the state like the token itself.\n\n" +
+			"Destroying a token deletes it with a restore window, and the name stays taken until Berserk purges the token, at least 7 days later. " +
+			"A plan that creates a token of a taken name fails, so a token cannot be replaced under its own name, such as with `-replace`: " +
+			"to rotate a token, change its name.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				MarkdownDescription: "The token's id.",
@@ -55,7 +57,7 @@ func (r *ingestTokenResource) Schema(_ context.Context, _ resource.SchemaRequest
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"name": schema.StringAttribute{
-				MarkdownDescription: "The token's name, with at least one letter or digit, unique in the cluster ignoring case. Changing the case of A to Z keeps the token. A token cannot be renamed, so any other change replaces it, and with it the token value; a change in the case of other letters is refused.",
+				MarkdownDescription: "The token's name, with at least one letter or digit, unique in the cluster ignoring case. Changing the case of A to Z keeps the token. A token cannot be renamed, so any other change replaces it, and with it the token value; a change in the case of other letters is refused. A new name must be known when planning.",
 				Required:            true,
 				Validators:          nameValidators(),
 				PlanModifiers:       []planmodifier.String{replaceUnlessCaseOnly("ingest token")},
@@ -91,6 +93,11 @@ func (r *ingestTokenResource) Configure(_ context.Context, req resource.Configur
 
 func (r *ingestTokenResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	planManager(ctx, r.client, "ingest token", req, resp)
+	if name, ok := plannedCreateName(ctx, r.client, req, &resp.Diagnostics); ok {
+		refuseTakenName(&resp.Diagnostics, "ingest token", name, func() ([]*metapb.IngestTokenInfo, error) {
+			return r.client.listTokens(ctx, true)
+		})
+	}
 }
 
 func (r *ingestTokenResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

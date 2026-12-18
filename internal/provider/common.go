@@ -145,6 +145,34 @@ func planManager(ctx context.Context, c *client, kind string, req resource.Modif
 			current.ValueString(), c.manager, current.ValueString()))
 }
 
+// plannedCreateName is the name a plan creates an object under, when it is
+// known. Terraform plans the create of a replacement with no prior state too.
+func plannedCreateName(ctx context.Context, c *client, req resource.ModifyPlanRequest, diags *diag.Diagnostics) (string, bool) {
+	if c == nil || !req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return "", false
+	}
+	var name types.String
+	diags.Append(req.Plan.GetAttribute(ctx, path.Root("name"), &name)...)
+	if name.IsNull() || name.IsUnknown() {
+		return "", false
+	}
+	return name.ValueString(), true
+}
+
+// refuseTakenName fails the plan of a create that Berserk would refuse because
+// another object holds the name. Applying a replacement under the same name
+// would otherwise delete the object before the create fails.
+func refuseTakenName[T deletable](diags *diag.Diagnostics, kind, name string, listWithDeleted func() ([]T, error)) {
+	items, err := listWithDeleted()
+	if err != nil {
+		addRPCError(diags, fmt.Sprintf("Checking whether the %s name %q is taken failed", kind, name), err)
+		return
+	}
+	if holder := nameHolder(items, kind, name); holder != "" {
+		diags.AddAttributeError(path.Root("name"), fmt.Sprintf("The %s name %q is taken", kind, name), holder)
+	}
+}
+
 // Berserk refuses any change to a system object, so a plan could never record
 // a manager for one.
 func refuseSystemImport(diags *diag.Diagnostics, kind, name, dataSource string) {

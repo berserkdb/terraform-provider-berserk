@@ -9,7 +9,9 @@ description: |-
 
 An ingest token: senders present it with the data they send. Its ingest pipeline decides which table each event goes to.
 
-Berserk returns the token only when it is created. It is kept in the state, so protect the state like the token itself. Destroying a token deletes it with a restore window; until the window ends, the name stays taken.
+Berserk returns the token only when it is created. It is kept in the state, so protect the state like the token itself.
+
+Destroying a token deletes it with a restore window, and the name stays taken until Berserk purges the token, at least 7 days later. A plan that creates a token of a taken name fails, so a token cannot be replaced under its own name, such as with `-replace`: to rotate a token, change its name.
 
 ## Example Usage
 
@@ -25,11 +27,26 @@ output "ingest_token" {
 }
 ```
 
+### Rotating the token
+
+```terraform
+resource "berserk_ingest_token" "app" {
+  name        = "app-2"
+  pipeline_id = berserk_ingest_pipeline.app.id
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+```
+
+Changing the name to `app-3` replaces the token. With `create_before_destroy`, the apply creates `app-3` and updates the resources that use its value before it deletes `app-2`. The new name must be known when planning, so a plan that replaces a `random_id` in the name fails.
+
 ## Schema
 
 ### Required
 
-- `name` (String) The token's name, with at least one letter or digit, unique in the cluster ignoring case. Changing the case of A to Z keeps the token. A token cannot be renamed, so any other change replaces it, and with it the token value; a change in the case of other letters is refused.
+- `name` (String) The token's name, with at least one letter or digit, unique in the cluster ignoring case. Changing the case of A to Z keeps the token. A token cannot be renamed, so any other change replaces it, and with it the token value; a change in the case of other letters is refused. A new name must be known when planning.
 - `pipeline_id` (String) The id of the ingest pipeline that routes the data sent with the token. Changing it keeps the token value.
 
 ### Read-Only

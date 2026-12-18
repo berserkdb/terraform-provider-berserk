@@ -86,6 +86,7 @@ func TestNameTakenHint(t *testing.T) {
 	databases := []*metapb.Database{
 		{Id: "d1", Name: "App", Tombstone: &metapb.Tombstone{DeleteAtUnixNs: purgeAt.UnixNano()}},
 		{Id: "d2", Name: "logs"},
+		{Id: "d3", Name: "CAFÉ"},
 	}
 	list := func() ([]*metapb.Database, error) { return databases, nil }
 	cases := []struct {
@@ -94,9 +95,11 @@ func TestNameTakenHint(t *testing.T) {
 		name string
 		want string
 	}{
-		{taken, "database", "app", "\n\nA deleted database named \"App\" holds the name until it is purged at 2026-12-22T10:00:00Z. Restore it with `bzrk database restore` and import it, choose another name, or wait."},
-		{taken, "ingest token", "app", "\n\nA deleted ingest token named \"App\" holds the name until it is purged at 2026-12-22T10:00:00Z. Restore it with `bzrk ingest-token restore` and import it, choose another name, or wait."},
-		{taken, "database", "LOGS", "\n\nA database named \"logs\" already exists. Import it to manage it here, or choose another name."},
+		{taken, "database", "app", "\n\nA deleted database named \"App\" holds the name until it is purged, no earlier than 2026-12-22T10:00:00Z. Restore it with `bzrk database restore` and import it, choose another name, or wait."},
+		{taken, "ingest token", "app", "\n\nA deleted ingest token named \"App\" holds the name until it is purged, no earlier than 2026-12-22T10:00:00Z. Restore it with `bzrk ingest-token restore` and import it, choose another name, or wait."},
+		{taken, "database", "LOGS", "\n\nThe database \"logs\" exists. A deleted database keeps its name until Berserk purges it after its restore window, so the name stays taken when the plan replaces that database too, as `-replace` or a tainted resource does. Give the new database another name, or import the existing one to manage it here."},
+		{taken, "database", "café", "\n\nThe database \"CAFÉ\" exists. Berserk may take \"café\" for the same name, since it compares the case of letters outside A to Z by the locale of its database. A deleted database keeps its name until Berserk purges it after its restore window, so the name stays taken when the plan replaces that database too, as `-replace` or a tainted resource does. Give the new database another name, or import the existing one to manage it here."},
+		{taken, "database", "cafe", ""},
 		{taken, "database", "other", ""},
 		{status.Error(codes.InvalidArgument, "bad name"), "database", "app", ""},
 	}

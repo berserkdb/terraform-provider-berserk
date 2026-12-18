@@ -69,7 +69,9 @@ func (r *ingestPipelineResource) Schema(_ context.Context, _ resource.SchemaRequ
 		MarkdownDescription: "An ingest pipeline: it decides which table each event sent with its ingest tokens goes to. " +
 			"An event goes to the table its signal is routed to, else to the default table. " +
 			"With field routing, an event goes to the table a field in it names.\n\n" +
-			"Destroying a pipeline that an ingest token still points at is refused.",
+			"Destroying a pipeline deletes it with a restore window, and one that an ingest token still points at is refused. " +
+			"The name stays taken until Berserk purges the pipeline, at least 7 days later: " +
+			"a plan that creates a pipeline of the same name fails, including one that replaces the pipeline under its own name, such as with `-replace`.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				MarkdownDescription: "The pipeline's id.",
@@ -141,6 +143,11 @@ func (r *ingestPipelineResource) Configure(_ context.Context, req resource.Confi
 
 func (r *ingestPipelineResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	planManager(ctx, r.client, "ingest pipeline", req, resp)
+	if name, ok := plannedCreateName(ctx, r.client, req, &resp.Diagnostics); ok {
+		refuseTakenName(&resp.Diagnostics, "ingest pipeline", name, func() ([]*metapb.IngestPipelineInfo, error) {
+			return r.client.listPipelines(ctx, true)
+		})
+	}
 }
 
 func (r *ingestPipelineResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

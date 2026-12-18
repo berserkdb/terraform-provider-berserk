@@ -9,7 +9,7 @@ description: |-
 
 A database: a namespace for tables, views and functions.
 
-Destroying a database deletes it with a restore window, as `bzrk database delete` does without `--immediate`. A database that still has tables, views, lookup tables or functions is refused, and so is one whose tables an ingest pipeline routes to. Until the restore window ends, the name stays taken: creating a database of the same name fails.
+Destroying a database deletes it with a restore window, as `bzrk database delete` does without `--immediate`. A database that still has tables, views, lookup tables or functions is refused, and so is one whose tables an ingest pipeline routes to. The name stays taken until Berserk purges the database, at least 7 days later: a plan that creates a database of the same name fails, including one that replaces the database under its own name, such as with `-replace`.
 
 ## Example Usage
 
@@ -24,7 +24,7 @@ resource "berserk_database" "app" {
 
 ### Required
 
-- `name` (String) The database's name: letters, digits and `_`, unique in the cluster ignoring case. Changing the case of A to Z keeps the database. A database cannot be renamed, so any other change replaces it, and a change in the case of other letters is refused.
+- `name` (String) The database's name: letters, digits and `_`, unique in the cluster ignoring case. Changing the case of A to Z keeps the database. A database cannot be renamed, so any other change replaces it, and a change in the case of other letters is refused. A new name must be known when planning.
 
 ### Optional
 

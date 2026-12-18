@@ -9,7 +9,7 @@ description: |-
 
 An ingest pipeline: it decides which table each event sent with its ingest tokens goes to. An event goes to the table its signal is routed to, else to the default table. With field routing, an event goes to the table a field in it names.
 
-Destroying a pipeline that an ingest token still points at is refused.
+Destroying a pipeline deletes it with a restore window, and one that an ingest token still points at is refused. The name stays taken until Berserk purges the pipeline, at least 7 days later: a plan that creates a pipeline of the same name fails, including one that replaces the pipeline under its own name, such as with `-replace`.
 
 ## Example Usage
 
